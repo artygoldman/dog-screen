@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Экран на стене</title>
+<style>
+  /* Экран занимает ~80% окна. Все размеры интерфейса заданы в единицах --u = ширина экрана / 360. */
+  :root { --wall:#f3f2ef; --wall-shade:#e6e4df; --glass:rgba(20,20,24,.62); --edge:rgba(255,255,255,.2); --green:#30d158; --red:#ff453a; }
+  * { box-sizing:border-box; margin:0; }
+  html, body { height:100%; overflow:hidden; background:var(--wall); }
+  body { font-family:-apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing:antialiased; }
+  #room { position:fixed; inset:0; background:radial-gradient(120% 70% at 50% 30%, #fbfaf8 0%, var(--wall) 55%, var(--wall-shade) 100%); }
+  #tv { position:absolute; background:#0d0d0f; border-radius:.35vh; box-shadow:0 2.2vh 4vh rgba(0,0,0,.22), 0 .6vh 1.2vh rgba(0,0,0,.18); }
+  #screen { position:absolute; overflow:hidden; background:#000; color:#fff; --u:1px; --d:.5px; }
+  #screen iframe { position:absolute; left:0; top:0; width:1080px; height:1920px; border:0; transform-origin:0 0; }
+  #shade { position:absolute; inset:0; pointer-events:none; background:linear-gradient(rgba(0,0,0,0) 55%, rgba(0,0,0,.55)); }
+  button { font:inherit; color:inherit; border:0; background:none; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+
+  /* Oura: маленький индикатор, нажатие имитирует потерю связи */
+  #oura { position:absolute; left:calc(var(--u)*12); top:calc(var(--u)*12); height:calc(var(--u)*20); padding:0 calc(var(--u)*9) 0 calc(var(--u)*7);
+          display:flex; align-items:center; gap:calc(var(--u)*5); border-radius:999px; background:rgba(0,0,0,.45);
+          font-size:calc(var(--u)*9.5); font-weight:500; -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); }
+  #oura i { width:calc(var(--u)*6.5); height:calc(var(--u)*6.5); border-radius:50%; background:var(--green); box-shadow:0 0 calc(var(--u)*6) var(--green); }
+  #screen.off #oura i { background:var(--red); box-shadow:0 0 calc(var(--u)*6) var(--red); }
+
+  /* Deep sleep / Light sleep */
+  #night { position:absolute; right:calc(var(--u)*12); top:calc(var(--u)*12); height:calc(var(--u)*20); padding:calc(var(--u)*2); display:flex;
+           border-radius:999px; background:rgba(0,0,0,.45); -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); }
+  #night button { padding:0 calc(var(--u)*9); border-radius:999px; font-size:calc(var(--u)*9); font-weight:500; transition:background .2s, color .2s; }
+  #night button.on { background:rgba(255,255,255,.92); color:#1b1714; font-weight:600; }
+
+  /* Барабан: тот же дизайн, размер 50% (--d = --u * 0.5) */
+  #drum { position:absolute; left:calc(50% - var(--d)*166); width:calc(var(--d)*332); bottom:calc(var(--u)*12); height:calc(var(--d)*128);
+          border-radius:calc(var(--d)*24); background:var(--glass); border:1px solid var(--edge);
+          -webkit-backdrop-filter:blur(26px) saturate(170%); backdrop-filter:blur(26px) saturate(170%);
+          box-shadow:0 calc(var(--d)*10) calc(var(--d)*30) rgba(0,0,0,.3); display:grid; grid-template-columns:1fr 1fr; grid-template-rows:auto 1fr; transition:opacity .3s; }
+  #screen.off #drum { opacity:.45; pointer-events:none; }
+  #drum h3 { font-size:calc(var(--d)*8); letter-spacing:.14em; font-weight:500; opacity:.62; text-align:center; padding-top:calc(var(--d)*13); height:calc(var(--d)*30); }
+  #drum::before { content:""; position:absolute; left:calc(var(--d)*10); right:calc(var(--d)*10); top:calc(var(--d)*60); height:calc(var(--d)*30);
+                  border-radius:calc(var(--d)*10); background:rgba(255,255,255,.14); pointer-events:none; }
+  #drum::after { content:""; position:absolute; left:50%; top:calc(var(--d)*34); bottom:calc(var(--d)*12); width:1px; background:rgba(255,255,255,.14); }
+  .wheel { height:calc(var(--d)*90); overflow-y:auto; scroll-snap-type:y mandatory; scrollbar-width:none; padding-block:calc(var(--d)*30);
+           -webkit-mask-image:linear-gradient(transparent, #000 30%, #000 70%, transparent); mask-image:linear-gradient(transparent, #000 30%, #000 70%, transparent); }
+  .wheel::-webkit-scrollbar { display:none; }
+  .wheel button { display:flex; align-items:center; justify-content:center; gap:calc(var(--d)*5); width:100%; height:calc(var(--d)*30); scroll-snap-align:center;
+                  font-size:calc(var(--d)*11); font-weight:500; opacity:.42; white-space:nowrap; transition:opacity .2s, font-size .2s; }
+  .wheel button.sel { font-size:calc(var(--d)*13.5); font-weight:600; opacity:1; }
+  .wheel button.now::before { content:""; flex:none; width:calc(var(--d)*5.5); height:calc(var(--d)*5.5); border-radius:50%; background:var(--green); box-shadow:0 0 calc(var(--d)*5) var(--green); }
+  /* Пульт: рамка на элементе, которым сейчас управляют стрелки */
+  .kf { outline:calc(var(--u)*1.2) solid rgba(255,255,255,.95); outline-offset:calc(var(--u)*1.5); }
+  #drum .wheel.kf { outline:0; box-shadow:inset 0 0 0 calc(var(--d)*2) rgba(255,255,255,.85); border-radius:calc(var(--d)*14); }
+  @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+  #nl-badge-frame { display:none !important; }   /* плашка Netlify на бесплатном тарифе */
+</style>
+</head>
+<body>
+<div id="room">
+  <div id="tv"><div id="screen">
+    <iframe id="frame" title="Экран" allow="autoplay"></iframe>
+    <div id="shade"></div>
+    <button id="oura" type="button" aria-label="Связь с Oura"><i></i><span id="oura-t">Oura</span></button>
+    <div id="night" role="group" aria-label="Сон">
+      <button type="button" data-k="night_deep">Deep sleep</button><button type="button" data-k="night_light">Light sleep</button>
+    </div>
+    <div id="drum">
+      <h3>СТАДИЯ ЦИКЛА</h3><h3>СОСТОЯНИЕ</h3>
+      <div class="wheel" id="w-phase"></div><div class="wheel" id="w-body"></div>
+    </div>
+  </div></div>
+</div>
+<script>
+const key = new URLSearchParams(location.search).get('key') || '';
+const TV = /\/tv(\.html)?$/.test(location.pathname);
+// ?rot=90|270 — страница сама повёрнута: телевизор висит вертикально, а его система остаётся горизонтальной
+const ROT = TV ? (+new URLSearchParams(location.search).get('rot') || 0) : 0;
+const frame = document.getElementById('frame'), screenEl = document.getElementById('screen');
+frame.src = './?key=' + encodeURIComponent(key) + '&embed=1' + (new URLSearchParams(location.search).get('debug') === '1' ? '&debug=1' : '');
+
+function layout() {
+  let H = window.innerHeight, W = window.innerWidth;
+  if (ROT) {
+    [H, W] = [W, H];
+    Object.assign(document.getElementById('room').style, { inset:'auto', left:0, top:0, width:W + 'px', height:H + 'px', transformOrigin:'0 0',
+      transform: ROT === 90 ? `translateX(${H}px) rotate(90deg)` : `translateY(${W}px) rotate(-90deg)` });
+  }
+  // /tv — сам телевизор: интерфейс на всё окно, без стены и рамки. /wall — макет на стене (экран 80% высоты).
+  const scrH = TV ? H : Math.min(H * 0.8, (W - 28) * 16 / 9);
+  const scrW = TV ? W : scrH * 9 / 16, bez = TV ? 0 : Math.max(3, scrH * 0.008);
+  const tv = document.getElementById('tv');
+  Object.assign(tv.style, { width:scrW + 2 * bez + 'px', height:scrH + 2 * bez + 'px', left:(W - scrW) / 2 - bez + 'px', top:(H - scrH) / 2 - bez + 'px' });
+  Object.assign(screenEl.style, { left:bez + 'px', top:bez + 'px', width:scrW + 'px', height:scrH + 'px' });
+  screenEl.style.setProperty('--u', scrW / 360 + 'px');
+  screenEl.style.setProperty('--d', scrW / 360 * 0.5 + 'px');
+  frame.style.transform = `scale(${scrW / 1080})`;
+  frame.style.height = scrH / (scrW / 1080) + 'px';
+  Object.values(WHEELS).forEach(w => jump(w, false));
+}
+
+const PHASES = [['menstrual','Менструальная'],['post_menstrual','Конец месячных'],['follicular','Фолликулярная'],
+  ['ovulatory','Овуляторная'],['early_luteal','Ранняя лютеиновая'],['late_luteal','ПМС']];
+const BODIES = [['top','Отличная форма'],['norm','Норма'],['sleepy','Мало сна'],['stress','Стресс'],['sick','Недомогание']];
+
+// Состояние макета: что выбрано на барабанах, ночной режим, «связь потеряна»
+const st = { phase:'follicular', body:'norm', night:null, off:false, live:{ phase:null, body:null } };
+const send = (part, k) => frame.contentWindow && frame.contentWindow.postMessage({ type:'pick', part, k }, location.origin);
+function apply() {
+  if (st.off) send('body', 'lost');
+  else { send('phase', st.phase); send('body', st.night || st.body); }
+  screenEl.classList.toggle('off', st.off);
+  document.getElementById('oura-t').textContent = st.off ? 'Oura · Disconnected' : 'Oura';
+  document.querySelectorAll('#night button').forEach(b => b.classList.toggle('on', !st.off && st.night === b.dataset.k));
+  Object.values(WHEELS).forEach(w => [...w.el.children].forEach(b => {
+    b.classList.toggle('sel', b.dataset.k === st[w.part]);
+    b.classList.toggle('now', b.dataset.k === st.live[w.part]);
+  }));
+}
+
+// Барабаны: прокрутка с защёлкиванием, выбран тот пункт, что в центре
+const WHEELS = {};
+function wheel(id, items, part) {
+  const el = document.getElementById(id), w = WHEELS[part] = { el, part, items, t:0, quiet:false };
+  items.forEach(([k, n]) => {
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k; b.textContent = n;
+    b.onclick = () => { st[part] = k; if (part === 'body') st.night = null; jump(w, true); apply(); };
+    el.appendChild(b);
+  });
+  // Выбран тот пункт, на котором барабан остановился. Проверяем и по событию прокрутки, и по таймеру:
+  // на части устройств событие scroll приходит не всегда.
+  let lastTop = -1;
+  const settle = () => {
+    if (w.quiet) return;
+    const top = el.scrollTop;
+    if (top !== lastTop) { lastTop = top; return; }            // ещё крутится
+    const h = el.firstElementChild.offsetHeight, i = Math.max(0, Math.min(items.length - 1, Math.round(top / h)));
+    if (items[i][0] !== st[part]) { st[part] = items[i][0]; if (part === 'body') st.night = null; apply(); }
+  };
+  setInterval(settle, 160);
+}
+function jump(w, smooth) {
+  const i = w.items.findIndex(x => x[0] === st[w.part]), h = w.el.firstElementChild.offsetHeight;
+  w.quiet = true; w.el.scrollTo({ top:i * h, behavior:smooth ? 'smooth' : 'auto' });
+  setTimeout(() => { w.quiet = false; }, smooth ? 500 : 60);
+}
+wheel('w-phase', PHASES, 'phase'); wheel('w-body', BODIES, 'body');
+
+// На стене-макете кнопка Oura имитирует потерю связи. На телевизоре — возвращает к живым данным Oura.
+document.getElementById('oura').onclick = () => {
+  if (!TV) { st.off = !st.off; return apply(); }
+  const L = st.liveAll; if (!L) return;
+  if (L.phase) st.phase = L.phase;
+  if (L.body) st.body = L.body;
+  st.night = L.night; st.off = L.lost;
+  Object.values(WHEELS).forEach(w => jump(w, true)); apply();
+};
+document.querySelectorAll('#night button').forEach(b => b.onclick = () => {
+  if (st.off) return;
+  st.night = st.night === b.dataset.k ? null : b.dataset.k; apply();
+});
+
+// Управление с пульта: влево/вправо — переход между элементами, вверх/вниз — прокрутка барабана, OK — нажатие
+const KF = ['oura', 'night_deep', 'night_light', 'phase', 'body'];
+let kf = -1, kfTimer = 0;
+const kfEl = k => k === 'oura' ? document.getElementById('oura') : k.startsWith('night_') ? document.querySelector(`#night [data-k="${k}"]`) : WHEELS[k].el;
+function kfShow() {
+  KF.forEach((k, i) => kfEl(k).classList.toggle('kf', i === kf));
+  clearTimeout(kfTimer); kfTimer = setTimeout(() => { kf = -1; kfShow(); }, 15000);   // рамка гаснет через 15 с без нажатий
+}
+addEventListener('keydown', e => {
+  const key = { ArrowLeft:'L', ArrowRight:'R', ArrowUp:'U', ArrowDown:'D', Enter:'OK', ' ':'OK' }[e.key];
+  if (!key) return;
+  e.preventDefault();
+  if (kf < 0) { kf = 3; return kfShow(); }
+  const cur = KF[kf], wheelNow = cur === 'phase' || cur === 'body';
+  if (key === 'L') kf = (kf + KF.length - 1) % KF.length;
+  else if (key === 'R') kf = (kf + 1) % KF.length;
+  else if (wheelNow && (key === 'U' || key === 'D') && !st.off) {
+    const w = WHEELS[cur], i = w.items.findIndex(x => x[0] === st[cur]), j = Math.max(0, Math.min(w.items.length - 1, i + (key === 'D' ? 1 : -1)));
+    st[cur] = w.items[j][0]; if (cur === 'body') st.night = null; jump(w, true); apply();
+  }
+  else if (!wheelNow && key === 'D') kf = 3;
+  else if (wheelNow && key === 'OK') {}                      // OK на барабане ничего не делает (раньше уводил на кнопку Oura)
+  else if (key === 'OK') kfEl(cur).click();
+  kfShow();
+});
+
+// Что сейчас по данным Oura: с этого начинаем, эти пункты помечены зелёной точкой
+// Откуда брать состояние. На Railway/Netlify — state.json по ключу. На GitHub Pages сервера нет:
+// там лежит зашифрованный файл (его раз в 10 минут обновляет GitHub Actions), расшифровываем ключом из ссылки.
+const GH = location.hostname.endsWith('.github.io');
+async function getState(key) {
+  if (!GH) {
+    const r = await fetch('state.json?key=' + encodeURIComponent(key), {cache:'no-store'});
+    if (!r.ok) throw new Error('state ' + r.status);
+    return r.json();
+  }
+  const url = 'https://raw.githubusercontent.com/' + location.hostname.split('.')[0] + '/' + location.pathname.split('/')[1] + '/state/state.json';
+  const r = await fetch(url + '?t=' + Date.now(), {cache:'no-store'});
+  if (!r.ok) throw new Error('state ' + r.status);
+  const e = await r.json(), b = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const k = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)), 'AES-GCM', false, ['decrypt']);
+  const d = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name:'AES-GCM', iv:b(e.iv) }, k, b(e.ct))));
+  if (Date.now() / 1000 - d.ts > 6 * 3600) d.state = 'lost';   // файл не обновлялся 6 часов — считаем, что связь потеряна
+  return d;
+}
+// Сбой сети не считается потерей связи с Oura: оставляем как есть и повторяем через 20 с.
+let first = true, statusT = 0;
+async function status() {
+  let d = null;
+  try { d = await getState(key); } catch (e) {}
+  if (!d) { clearTimeout(statusT); statusT = setTimeout(status, 20000); return; }
+  const lost = d.state === 'lost';
+  const [ph, body] = lost ? [d.phase, null] : d.state.split('-');
+  const night = body && body.startsWith('night_') ? body : null;
+  st.live = { phase:ph || null, body:night ? null : body };
+  st.liveAll = { phase:ph || null, body:night ? null : body, night, lost };
+  if (first) {
+    first = false;
+    if (ph) st.phase = ph;
+    if (body && !night) st.body = body;
+    st.night = night; st.off = lost;
+    Object.values(WHEELS).forEach(w => jump(w, false));
+  }
+  apply();
+}
+addEventListener('resize', layout); layout();
+const FRAME_SRC = frame.src;
+frame.addEventListener('load', () => setTimeout(status, 600));
+// Экран внутри не загрузился (сеть до телевизора нестабильна, вместо страницы — ошибка) — каждые 25 с грузим заново
+setInterval(() => {
+  let ok = false;
+  try { ok = !!frame.contentDocument.getElementById('stage'); } catch (e) {}
+  if (!ok) frame.src = FRAME_SRC + '&r=' + Date.now();
+}, 25000);
+setInterval(status, 5 * 60 * 1000);
+</script>
+</body>
+</html>

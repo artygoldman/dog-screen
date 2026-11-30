@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Чихуахуа</title>
+<style>
+  :root { --bg:#14110f; --glass:rgba(28,22,18,.42); --glass-on:rgba(255,255,255,.9); --edge:rgba(255,255,255,.28); --ink:#fff; --ink-on:#1b1714; }
+  * { box-sizing:border-box; margin:0; }
+  html, body { height:100%; background:var(--bg); overflow:hidden; }
+  body { font-family:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+         -webkit-font-smoothing:antialiased; color:var(--ink); }
+
+  /* Кадр на весь экран */
+  #stage { position:fixed; inset:0; display:grid; place-items:center; background:var(--bg); }
+  #stage > * { grid-area:1/1; }
+  #stage video, #stage img { width:100%; height:100%; object-fit:cover; }
+  #stage .empty { display:grid; place-items:center; gap:10px; text-align:center; padding:24px; color:rgba(255,255,255,.75); }
+  #stage .empty b { font:600 28px/1.2 inherit; font-family:inherit; color:#fff; }
+  #stage .empty span { font-size:15px; }
+  #stage .caption { align-self:start; justify-self:center; margin-top:calc(7vh + env(safe-area-inset-top)); padding:12px 22px; border-radius:999px;
+                    font:700 max(20px, 5vw)/1.1 inherit; font-family:inherit; letter-spacing:-.01em; color:#fff;
+                    background:rgba(20,16,30,.45); border:1px solid rgba(255,255,255,.3);
+                    -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); animation:blink 1.6s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:.55; } }
+  #stage .caption.calm { animation:none; font-size:max(16px, 3.6vw); }
+  #stage .layer { opacity:0; transition:opacity .4s ease; }
+  #stage .layer.show { opacity:1; }
+  #stage .caption { z-index:2; }
+
+  /* Стеклянные панели (демо) */
+  #bars { position:fixed; left:50%; bottom:calc(16px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+          display:none; flex-direction:column; align-items:center; gap:8px; width:max-content; max-width:calc(100vw - 24px); }
+  body.demo #bars { display:flex; }
+  .bar { display:flex; gap:4px; padding:5px; border-radius:999px; max-width:100%; overflow-x:auto; scrollbar-width:none;
+         background:var(--glass); border:1px solid var(--edge);
+         -webkit-backdrop-filter:blur(28px) saturate(180%); backdrop-filter:blur(28px) saturate(180%);
+         box-shadow:0 10px 40px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.3); }
+  .bar::-webkit-scrollbar { display:none; }
+  .bar button { flex:none; border:0; cursor:pointer; white-space:nowrap; font:600 14px/1 inherit; font-family:inherit;
+                letter-spacing:-.01em; padding:10px 14px; border-radius:999px; color:var(--ink); background:transparent;
+                text-shadow:0 1px 2px rgba(0,0,0,.35); transition:background .25s ease, color .25s ease, transform .15s ease; }
+  .bar button:hover { background:rgba(255,255,255,.12); }
+  .bar button:active { transform:scale(.96); }
+  .bar button.on { background:var(--glass-on); color:var(--ink-on); text-shadow:none; box-shadow:0 2px 10px rgba(0,0,0,.18); }
+  .bar .live::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:#ff453a;
+                       margin-right:7px; vertical-align:1px; box-shadow:0 0 8px #ff453a; }
+  .bar .sep { flex:none; width:1px; margin:6px 2px; background:var(--edge); }
+  #nl-badge-frame { display:none !important; }   /* плашка Netlify на бесплатном тарифе */
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="bars" aria-label="Демо-переключатели">
+  <nav class="bar" id="phases"></nav>
+  <nav class="bar" id="bodies"></nav>
+</div>
+<script>
+// 6 фаз × (5 состояний тела + 2 ночных) + «связь потеряна» = 43 кадра
+const PHASES = [
+  ['menstrual','Менструальная'], ['post_menstrual','Конец месячных'], ['follicular','Фолликулярная'],
+  ['ovulatory','Овуляторная'], ['early_luteal','Ранняя лютеиновая'], ['late_luteal','ПМС'],
+];
+const BODIES = [
+  ['norm','Норма'], ['stress','Стресс'], ['sick','Недомогание'], ['sleepy','Мало сна'], ['top','Отличная форма'],
+  ['night_light','Лёгкий сон'], ['night_deep','Глубокий сон'],
+];
+// Готовые ролики и картинки. Ключ: "фаза-тело", "фаза" (основа фазы) или "lost"
+const MEDIA = {
+  'menstrual':      { video:'media/menstrual.mp4' },
+  'post_menstrual': { video:'media/post_menstrual.mp4' },
+  'follicular':     { video:'media/follicular.mp4' },
+  'ovulatory':      { video:'media/ovulatory.mp4' },
+  'early_luteal':   { video:'media/early_luteal.mp4' },
+  'late_luteal':    { video:'media/grumpy.mp4' },
+  'lost':           { video:'media/lost.mp4', caption:'Связь потеряна' },
+  // Фолликулярная ветка (07.11)
+  'follicular-stress':      { video:'media/follicular-stress.mp4' },
+  'follicular-sick':        { video:'media/follicular-sick.mp4' },
+  'follicular-sleepy':      { video:'media/follicular-sleepy.mp4' },
+  'follicular-top':         { video:'media/follicular-top.mp4' },
+  'follicular-night_light': { video:'media/follicular-night_light.mp4' },
+  'follicular-night_deep':  { video:'media/follicular-night_deep.mp4' },
+};
+const NAME = Object.fromEntries([...PHASES, ...BODIES]);
+const DEMO = new URLSearchParams(location.search).get('demo') === '1';
+let current = null, live = null, pick = null;   // pick = {phase, body} | {lost:true} | null (живые данные)
+
+function parse(key) {
+  if (!key || key === 'lost') return { lost:true };
+  const [phase, body] = key.split('-');
+  return { phase, body: body || 'norm' };
+}
+// Смена ролика без пустого кадра: старый кадр остаётся на экране, пока новый ролик не начал играть,
+// затем новый плавно проявляется поверх и старый убирается.
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';   // вместо серого значка «плей»
+const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
+function dbg(t) {
+  if (!DEBUG) return;
+  let d = document.getElementById('dbg');
+  if (!d) { d = document.createElement('pre'); d.id = 'dbg'; d.style.cssText = 'position:fixed;left:8px;top:40%;z-index:9;font:14px/1.3 monospace;color:#0f0;background:rgba(0,0,0,.7);padding:6px;max-width:90vw;white-space:pre-wrap'; document.body.appendChild(d); }
+  d.textContent = (d.textContent + '\n' + new Date().toISOString().slice(14, 19) + ' ' + t).split('\n').slice(-14).join('\n');
+}
+let seq = 0;
+function swap(stage, node, extra) {            // показать node поверх и убрать всё прежнее
+  if (node.parentNode !== stage) { node.classList.add('layer'); stage.appendChild(node); }   // играющий ролик не перемещаем: это ставит его на паузу
+  requestAnimationFrame(() => requestAnimationFrame(() => node.classList.add('show')));
+  const old = [...stage.children].filter(x => x !== node);
+  setTimeout(() => { old.forEach(x => { if (x.tagName === 'VIDEO') { x.pause(); x.removeAttribute('src'); x.load(); } x.remove(); }); if (extra) stage.insertAdjacentHTML('beforeend', extra); }, 450);
+}
+function render(key) {
+  if (key === current) return;
+  current = key;
+  const my = ++seq;
+  const st = parse(key);
+  const stage = document.getElementById('stage');
+  // недогруженные ролики от предыдущего выбора сразу освобождаем: у телевизора мало видеодекодеров
+  stage.querySelectorAll('video.layer:not(.show)').forEach(x => { x.removeAttribute('src'); x.load(); x.remove(); });
+  const m = st.lost ? MEDIA.lost : (MEDIA[st.phase + '-' + st.body] || MEDIA[st.phase]);
+  const exact = !st.lost && MEDIA[st.phase + '-' + st.body];
+  const cap = m && m.caption ? `<div class="caption">${m.caption}</div>`
+            : exact && st.body === 'sleepy' ? `<div class="caption calm">гигантский стакан кофе</div>` : '';
+  document.title = 'Чихуахуа · ' + (st.lost ? 'Связь потеряна' : NAME[st.phase] + ' · ' + NAME[st.body]);
+  mark();
+  if (m && m.video) {
+    const v = document.createElement('video');
+    v.muted = true; v.defaultMuted = true; v.loop = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
+    v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.poster = BLANK;
+    let shown = false;
+    const show = () => { if (shown || my !== seq) return; shown = true; dbg('playing ' + m.video); swap(stage, v, cap); };
+    const tryPlay = n => { if (my !== seq) return; const p = v.play(); if (p) p.catch(e => { dbg('play() ' + e.name + ' #' + n); if (n < 20) setTimeout(() => tryPlay(n + 1), 700); }); };
+    v.addEventListener('playing', show);
+    v.addEventListener('timeupdate', () => { if (v.currentTime > 0) show(); });
+    let tries = 0;                                // сеть до телевизора нестабильна: ролик, который не загрузился, грузим заново
+    v.addEventListener('error', () => {
+      dbg('error code ' + (v.error && v.error.code) + ' ' + m.video);
+      if (my === seq && tries < 30) setTimeout(() => { if (my !== seq) return; tries++; v.src = m.video + '?r=' + tries; v.load(); }, 4000);
+    });
+    v.addEventListener('stalled', () => dbg('stalled'));
+    v.addEventListener('canplay', () => { dbg('canplay'); tryPlay(0); });
+    v.className = 'layer';                        // ролик грузится прозрачным поверх текущего кадра
+    stage.appendChild(v);
+    v.src = m.video; v.load(); dbg('load ' + m.video);
+    setTimeout(() => { if (!shown && my === seq) { dbg('timeout, show anyway'); shown = true; swap(stage, v, cap); tryPlay(0); } }, 12000);
+  } else {
+    const d = document.createElement('div');
+    if (m && m.img) d.innerHTML = `<img src="${m.img}" alt="">`;
+    else d.innerHTML = `<div class="empty"><b>${st.lost ? 'Связь потеряна' : NAME[st.phase]}</b>
+      <span>${st.lost ? '' : NAME[st.body] + ' · кадр ещё не готов'}</span></div>`;
+    swap(stage, d.firstElementChild, cap);
+  }
+}
+function mark() {
+  const st = parse(pick ? (pick.lost ? 'lost' : pick.phase + '-' + pick.body) : live);
+  document.querySelectorAll('#phases button').forEach(b => b.classList.toggle('on',
+    b.dataset.k === 'live' ? !pick : !!(pick && !st.lost && b.dataset.k === st.phase)));
+  document.querySelectorAll('#bodies button').forEach(b => b.classList.toggle('on',
+    b.dataset.k === 'lost' ? !!(pick && st.lost) : !!(pick && !st.lost && b.dataset.k === st.body)));
+}
+function choose(part, k) {
+  const base = pick && !pick.lost ? pick : parse(live && live !== 'lost' ? live : 'menstrual-norm');
+  if (part === 'live') pick = null;
+  else if (k === 'lost') pick = { lost:true };
+  else pick = part === 'phase' ? { phase:k, body:base.body } : { phase:base.phase, body:k };
+  render(pick ? (pick.lost ? 'lost' : pick.phase + '-' + pick.body) : (live || 'lost'));
+}
+if (DEMO) {
+  document.body.classList.add('demo');
+  const mk = (bar, k, label, part, cls) => {
+    const b = document.createElement('button'); b.dataset.k = k; b.textContent = label; if (cls) b.className = cls;
+    b.onclick = () => choose(part, k); bar.appendChild(b);
+  };
+  const ph = document.getElementById('phases'), bd = document.getElementById('bodies');
+  mk(ph, 'live', 'Сейчас', 'live', 'live');
+  PHASES.forEach(([k, n]) => mk(ph, k, n, 'phase'));
+  BODIES.forEach(([k, n], i) => { if (i === 5) { const s = document.createElement('span'); s.className = 'sep'; bd.appendChild(s); } mk(bd, k, n, 'body'); });
+  const s = document.createElement('span'); s.className = 'sep'; bd.appendChild(s);
+  mk(bd, 'lost', 'Связь потеряна', 'body');
+}
+// Встраивание в макет «на стене» (wall.html): команды приходят сообщениями, подсветка уходит обратно
+if (window.parent !== window) {
+  addEventListener('message', e => {
+    if (e.origin !== location.origin || !e.data || e.data.type !== 'pick') return;
+    choose(e.data.part, e.data.k);
+  });
+  const origMark = mark;
+  mark = function () {
+    origMark();
+    const st = parse(pick ? (pick.lost ? 'lost' : pick.phase + '-' + pick.body) : live);
+    const on = !pick ? ['live'] : st.lost ? ['lost'] : [st.phase, st.body];
+    parent.postMessage({ type:'state', on }, location.origin);
+  };
+}
+// Откуда брать состояние. На Railway/Netlify — state.json по ключу. На GitHub Pages сервера нет:
+// там лежит зашифрованный файл (его раз в 10 минут обновляет GitHub Actions), расшифровываем ключом из ссылки.
+const GH = location.hostname.endsWith('.github.io');
+async function getState(key) {
+  if (!GH) {
+    const r = await fetch('state.json?key=' + encodeURIComponent(key), {cache:'no-store'});
+    if (!r.ok) throw new Error('state ' + r.status);
+    return r.json();
+  }
+  const url = 'https://raw.githubusercontent.com/' + location.hostname.split('.')[0] + '/' + location.pathname.split('/')[1] + '/state/state.json';
+  const r = await fetch(url + '?t=' + Date.now(), {cache:'no-store'});
+  if (!r.ok) throw new Error('state ' + r.status);
+  const e = await r.json(), b = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const k = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key)), 'AES-GCM', false, ['decrypt']);
+  const d = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name:'AES-GCM', iv:b(e.iv) }, k, b(e.ct))));
+  if (Date.now() / 1000 - d.ts > 6 * 3600) d.state = 'lost';   // файл не обновлялся 6 часов — считаем, что связь потеряна
+  return d;
+}
+// Сбой сети — это не «связь с Oura потеряна»: оставляем прежнее состояние и повторяем через 20 с.
+// «Связь потеряна» показываем, только когда так ответил сервер (кольцо не синкалось больше суток).
+let retryT = 0;
+async function tick() {
+  let ok = false;
+  try {
+    live = (await getState(new URLSearchParams(location.search).get('key') || '')).state; ok = true;
+  } catch (e) { dbg('state: ' + e.message); }
+  if (!ok) { dbg('state.json failed, retry'); clearTimeout(retryT); retryT = setTimeout(tick, 20000); if (!live) return; }
+  if (!pick) render(live);
+  else mark();
+}
+tick(); setInterval(tick, 5 * 60 * 1000);
+</script>
+</body>
+</html>
