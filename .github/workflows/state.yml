@@ -1,39 +1,55 @@
 name: state
-# Раз в 10 минут: забрать состояние с сервера, зашифровать ключом экрана, положить в ветку state.
+# Расписание GitHub срабатывало раз в сутки, поэтому работаем циклом:
+# один запуск ~5 ч 45 мин обновляет состояние каждые 5 минут и в конце запускает следующий.
+# cron — запасной перезапуск, если цепочка оборвётся.
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: state
   cancel-in-progress: false
 jobs:
   state:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 355
     steps:
-      - name: fetch, encrypt, publish
+      - name: fetch, encrypt, publish (loop)
         env:
           SCREEN_KEY: ${{ secrets.SCREEN_KEY }}
           STATE_URL: ${{ secrets.STATE_URL }}
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir out && cd out
-          node -e '
-          const c = require("crypto");
-          (async () => {
-            const r = await fetch(process.env.STATE_URL + "/state.json?key=" + encodeURIComponent(process.env.SCREEN_KEY));
-            if (!r.ok) throw new Error("server " + r.status);
-            const d = await r.json(); d.ts = Math.floor(Date.now() / 1000);
-            const key = c.createHash("sha256").update(process.env.SCREEN_KEY).digest(), iv = c.randomBytes(12);
-            const ci = c.createCipheriv("aes-256-gcm", key, iv);
-            const ct = Buffer.concat([ci.update(JSON.stringify(d)), ci.final(), ci.getAuthTag()]);
-            require("fs").writeFileSync("state.json", JSON.stringify({ iv: iv.toString("base64"), ct: ct.toString("base64") }));
-          })().catch(e => { console.error("failed: " + e.message); process.exit(1); });
-          '
           git init -q -b state
-          git add state.json
-          git -c user.name=state-bot -c user.email=state-bot@users.noreply.github.com commit -qm state
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" state
+          end=$(( $(date +%s) + 345*60 ))
+          while :; do
+            if node -e '
+            const c = require("crypto");
+            (async () => {
+              const r = await fetch(process.env.STATE_URL + "/state.json?key=" + encodeURIComponent(process.env.SCREEN_KEY));
+              if (!r.ok) throw new Error("server " + r.status);
+              const d = await r.json(); d.ts = Math.floor(Date.now() / 1000);
+              const key = c.createHash("sha256").update(process.env.SCREEN_KEY).digest(), iv = c.randomBytes(12);
+              const ci = c.createCipheriv("aes-256-gcm", key, iv);
+              const ct = Buffer.concat([ci.update(JSON.stringify(d)), ci.final(), ci.getAuthTag()]);
+              require("fs").writeFileSync("state.json", JSON.stringify({ iv: iv.toString("base64"), ct: ct.toString("base64") }));
+              console.log(new Date().toISOString() + " ok " + d.state);
+            })().catch(e => { console.error("failed: " + e.message); process.exit(1); });
+            '; then
+              git add state.json
+              git -c user.name=state-bot -c user.email=state-bot@users.noreply.github.com commit -q --amend -m state 2>/dev/null \
+                || git -c user.name=state-bot -c user.email=state-bot@users.noreply.github.com commit -qm state
+              git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" state || echo "push failed"
+            fi
+            [ $(date +%s) -ge $end ] && break
+            sleep 300
+          done
+      - name: start next loop
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run state.yml --repo "$GITHUB_REPOSITORY" --ref main
