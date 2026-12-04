@@ -146,13 +146,21 @@ function jump(w, smooth) {
 wheel('w-phase', PHASES, 'phase'); wheel('w-body', BODIES, 'body');
 
 // На стене-макете кнопка Oura имитирует потерю связи. На телевизоре — возвращает к живым данным Oura.
-document.getElementById('oura').onclick = () => {
-  if (!TV) { st.off = !st.off; return apply(); }
+// Экран идёт за данными Oura. Ручной выбор (пульт, клик, прокрутка) держится 30 минут после последнего нажатия,
+// потом экран сам возвращается к живым данным.
+const MANUAL_MS = 30 * 60 * 1000;
+let manualAt = 0;
+['keydown', 'pointerdown', 'wheel', 'touchstart'].forEach(t => addEventListener(t, () => { manualAt = Date.now(); }, true));
+function followLive(smooth) {
   const L = st.liveAll; if (!L) return;
   if (L.phase) st.phase = L.phase;
   if (L.body) st.body = L.body;
   st.night = L.night; st.off = L.lost;
-  Object.values(WHEELS).forEach(w => jump(w, true)); apply();
+  Object.values(WHEELS).forEach(w => jump(w, smooth)); apply();
+}
+document.getElementById('oura').onclick = () => {
+  if (!TV) { st.off = !st.off; return apply(); }
+  manualAt = 0; followLive(true);
 };
 document.querySelectorAll('#night button').forEach(b => b.onclick = () => {
   if (st.off) return;
@@ -187,7 +195,7 @@ addEventListener('keydown', e => {
 
 // Что сейчас по данным Oura: с этого начинаем, эти пункты помечены зелёной точкой
 // Откуда брать состояние. На Railway/Netlify — state.json по ключу. На GitHub Pages сервера нет:
-// там лежит зашифрованный файл (его раз в 10 минут обновляет GitHub Actions), расшифровываем ключом из ссылки.
+// там лежит зашифрованный файл (его каждые 5 минут обновляет GitHub Actions), расшифровываем ключом из ссылки.
 const GH = location.hostname.endsWith('.github.io');
 async function getState(key) {
   if (!GH) {
@@ -215,13 +223,7 @@ async function status() {
   const night = body && body.startsWith('night_') ? body : null;
   st.live = { phase:ph || null, body:night ? null : body };
   st.liveAll = { phase:ph || null, body:night ? null : body, night, lost };
-  if (first) {
-    first = false;
-    if (ph) st.phase = ph;
-    if (body && !night) st.body = body;
-    st.night = night; st.off = lost;
-    Object.values(WHEELS).forEach(w => jump(w, false));
-  }
+  if (first || Date.now() - manualAt > MANUAL_MS) { first = false; return followLive(false); }
   apply();
 }
 addEventListener('resize', layout); layout();
